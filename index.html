@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0f172a">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <title>Verlof Tracker (v1.0)</title>
+  <title>Verlof Tracker (v1.1)</title>
   <!-- Lokale bibliotheken voor Excel (.xlsx) en PDF export -->
   <script src="xlsx.full.min.js"></script>
   <script src="jspdf.umd.min.js"></script>
@@ -167,7 +167,7 @@
 <div class="container">
   <header>
     <h1>
-      Verlof Tracker (v1.0)
+      Verlof Tracker (v1.1)
       <select id="header-year-select" class="year-select-header" onchange="switchActiveYear(this.value)" title="Kies kalenderjaar"></select>
     </h1>
     <button class="icon-btn" onclick="toggleSettings()">⚙️ Jaar & Export</button>
@@ -315,7 +315,7 @@
       </div>
 
       <div class="form-group">
-        <label>Opmerking (optioneel)</label>
+        <label>Opmerking / omschrijving (optioneel)</label>
         <input type="text" id="entry-note" placeholder="bijv. Zomervakantie of Klant X">
       </div>
 
@@ -346,8 +346,8 @@
 
 <script>
   const TYPES_MINUS = [
-    { id: 'vrij_uren', label: 'Vrij (uren)', deducts: true, isPeriod: false },
-    { id: 'vrij_periode', label: 'Vrij (periode)', deducts: true, isPeriod: true }
+    { id: 'vrij_uren', label: 'Uren', deducts: true, isPeriod: false },
+    { id: 'vrij_periode', label: 'Periode', deducts: true, isPeriod: true }
   ];
 
   const TYPES_PLUS = [
@@ -388,7 +388,6 @@
     };
   }
 
-  // Meerjaren datastructuur (v2), met automatische migratie van v1
   let appData = {
     activeYear: defaultYear,
     profile: {
@@ -1128,11 +1127,17 @@
       let badgeClass = item.mode === 'plus' ? 'badge-plus' : (item.deducts ? 'badge-minus' : 'badge-neutral');
       let prefix = item.mode === 'plus' ? '+' : (item.deducts ? '−' : '');
       const dateText = item.dateDisplay || formatDate(item.date);
+      const hasNote = Boolean(item.note && item.note.trim());
+      const headingText = hasNote ? item.note.trim() : item.typeLabel;
+      const subParts = [];
+      if (hasNote) subParts.push(item.typeLabel);
+      subParts.push(dateText);
+
       return `
         <div class="entry-item">
           <div class="entry-info">
-            <strong>${item.typeLabel}</strong>
-            <small>${dateText}${item.note ? ' • ' + item.note : ''}</small>
+            <strong>${headingText}</strong>
+            <small>${subParts.join(' • ')}</small>
           </div>
           <div class="entry-right">
             <span class="badge ${badgeClass}">${prefix}${formatHours(item.hours)} u</span>
@@ -1143,9 +1148,28 @@
     }).join('');
   }
 
-  async function shareOrDownloadBlob(blob, filename, title) {
+  function triggerBrowserDownload(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const dlAnchor = document.createElement('a');
+    dlAnchor.href = url;
+    dlAnchor.download = filename;
+    dlAnchor.style.display = 'none';
+    document.body.appendChild(dlAnchor);
+    dlAnchor.click();
+    document.body.removeChild(dlAnchor);
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
+
+  async function shareOrDownloadBlob(blob, filename, title, preferDirectDownload = false) {
+    if (preferDirectDownload) {
+      try {
+        triggerBrowserDownload(blob, filename);
+        return true;
+      } catch (_) {}
+    }
+
     try {
-      const file = new File([blob], filename, { type: blob.type });
+      const file = new File([blob], filename, { type: blob.type || 'application/octet-stream' });
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
         await navigator.share({
           files: [file],
@@ -1159,14 +1183,7 @@
     }
 
     try {
-      const url = URL.createObjectURL(blob);
-      const dlAnchor = document.createElement('a');
-      dlAnchor.href = url;
-      dlAnchor.download = filename;
-      document.body.appendChild(dlAnchor);
-      dlAnchor.click();
-      dlAnchor.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      triggerBrowserDownload(blob, filename);
       return true;
     } catch (_) {
       return false;
@@ -1256,7 +1273,6 @@
     const summary = computeYearSummary(yearData);
     const today = new Date().toISOString().split('T')[0];
 
-    // Header balk
     doc.setFillColor(30, 58, 138);
     doc.rect(0, 0, 210, 26, 'F');
     doc.setTextColor(255, 255, 255);
@@ -1267,7 +1283,6 @@
     doc.setFont('helvetica', 'normal');
     doc.text(`Gegenereerd op ${formatDate(today)} • Contract: ${s.hoursPerWeek} uur/week (${s.months} maanden)`, 14, 19);
 
-    // Samenvattingstabel
     doc.setTextColor(15, 23, 42);
     doc.setFontSize(11);
     doc.setFont('helvetica', 'bold');
@@ -1339,7 +1354,12 @@
     const filename = `verlof-backup-alle-jaren-${appData.activeYear}.json`;
     const blob = new Blob([jsonText], { type: 'application/json' });
 
-    const ok = await shareOrDownloadBlob(blob, filename, 'Verlof Tracker Back-up');
+    try {
+      triggerBrowserDownload(blob, filename);
+      return;
+    } catch (_) {}
+
+    const ok = await shareOrDownloadBlob(blob, filename, 'Verlof Tracker Back-up', false);
     if (ok) return;
 
     if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -1349,7 +1369,7 @@
         return;
       } catch (_) {}
     }
-    alert('Back-up voorbereid.');
+    alert('Back-up kon niet automatisch worden opgeslagen.');
   }
 
   function triggerRestore() {
@@ -1371,7 +1391,6 @@
           return;
         }
 
-        // Ondersteun zowel nieuwe meerjaren-backups (v2) als oudere enkelvoudige backups (v1)
         if (parsed.years && typeof parsed.years === 'object') {
           const yearList = Object.keys(parsed.years).join(', ');
           if (!confirm(`Weet je zeker dat je deze meerjaren back-up wilt terugzetten (jaren: ${yearList})? Huidige gegevens worden overschreven.`)) {
