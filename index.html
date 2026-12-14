@@ -1,0 +1,925 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#0f172a">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>Verlof Tracker (v0.8)</title>
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #64748b;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --danger: #dc2626;
+      --success: #16a34a;
+      --warning: #d97706;
+      --border: #e2e8f0;
+      --radius: 14px;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0f172a;
+        --card: #1e293b;
+        --text: #f8fafc;
+        --muted: #94a3b8;
+        --primary: #3b82f6;
+        --primary-hover: #2563eb;
+        --border: #334155;
+      }
+    }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; padding: 16px; background: var(--bg); color: var(--text); padding-bottom: 40px; }
+    .container { max-width: 500px; margin: 0 auto; }
+
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+    header h1 { font-size: 1.35rem; margin: 0; font-weight: 700; }
+    .icon-btn { background: var(--card); border: 1px solid var(--border); color: var(--text); padding: 8px 12px; border-radius: 10px; font-size: 0.9rem; cursor: pointer; font-weight: 600; }
+
+    /* Saldo Kaart */
+    .balance-card {
+      background: linear-gradient(135deg, #1e3a8a, #2563eb);
+      color: white;
+      padding: 20px;
+      border-radius: var(--radius);
+      box-shadow: 0 10px 20px -5px rgba(37, 99, 235, 0.35);
+      margin-bottom: 18px;
+    }
+    .balance-label { font-size: 0.85rem; opacity: 0.85; text-transform: uppercase; letter-spacing: 0.5px; }
+    .balance-main { font-size: 2.5rem; font-weight: 800; margin: 4px 0 12px 0; }
+    .balance-sub { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; background: rgba(0,0,0,0.2); padding: 10px 12px; border-radius: 10px; font-size: 0.82rem; }
+    .balance-sub div span { display: block; opacity: 0.8; font-size: 0.72rem; }
+    .balance-sub div strong { font-size: 0.95rem; }
+
+    /* Algemene Kaarten */
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin-bottom: 16px; }
+    .card h2 { font-size: 1.05rem; margin: 0 0 12px 0; display: flex; justify-content: flex-start; align-items: center; gap: 6px; line-height: 1.3; }
+
+    /* Tabs voor Opname / Opbouw */
+    .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; background: var(--bg); padding: 4px; border-radius: 10px; }
+    .tab { padding: 8px; text-align: center; border-radius: 8px; font-weight: 600; font-size: 0.9rem; cursor: pointer; border: none; background: transparent; color: var(--muted); }
+    .tab.active-minus { background: var(--card); color: var(--danger); box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+    .tab.active-plus { background: var(--card); color: var(--success); box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+
+    /* Formulieren */
+    .form-group { margin-bottom: 12px; }
+    label { display: block; font-size: 0.82rem; color: var(--muted); margin-bottom: 4px; font-weight: 500; }
+    input, select {
+      width: 100%; padding: 11px 12px; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--bg); color: var(--text); font-size: 1rem; outline: none;
+    }
+    input:focus, select:focus { border-color: var(--primary); }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+    .btn {
+      width: 100%; padding: 12px; border: none; border-radius: 10px; background: var(--primary);
+      color: white; font-size: 1rem; font-weight: 600; cursor: pointer; margin-top: 4px;
+    }
+    .btn:active { transform: scale(0.99); }
+    .btn-secondary { background: var(--bg); color: var(--text); border: 1px solid var(--border); margin-top: 8px; font-size: 0.88rem; }
+
+    /* Lijsten */
+    .entry-item {
+      display: flex; justify-content: space-between; align-items: flex-start; gap: 10px;
+      padding: 10px 0; border-bottom: 1px solid var(--border);
+    }
+    .entry-item:last-child { border-bottom: none; padding-bottom: 0; }
+    .entry-info { flex: 1; }
+    .entry-info strong { display: block; font-size: 0.95rem; }
+    .entry-info small { color: var(--muted); font-size: 0.8rem; display: block; margin-top: 2px; line-height: 1.35; }
+    .entry-right { display: flex; align-items: center; gap: 8px; }
+    .badge { padding: 4px 8px; border-radius: 6px; font-weight: 700; font-size: 0.82rem; white-space: nowrap; }
+    .badge-minus { background: rgba(220, 38, 38, 0.12); color: var(--danger); }
+    .badge-plus { background: rgba(22, 163, 74, 0.12); color: var(--success); }
+    .badge-neutral { background: rgba(100, 116, 139, 0.15); color: var(--muted); }
+    .badge-info { background: rgba(37, 99, 235, 0.14); color: var(--primary); }
+    .del-btn { background: none; border: none; color: var(--muted); font-size: 1.1rem; cursor: pointer; padding: 4px; }
+    .empty-msg { color: var(--muted); font-size: 0.88rem; text-align: center; padding: 10px 0; margin: 0; }
+
+    .section-subtitle {
+      font-size: 0.8rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      color: var(--muted);
+      margin: 14px 0 6px 0;
+    }
+    .section-subtitle:first-child { margin-top: 0; }
+
+    /* Instellingen Modal */
+    .hidden { display: none; }
+    .calc-preview { background: var(--bg); padding: 10px; border-radius: 8px; font-size: 0.85rem; margin-bottom: 12px; border-left: 3px solid var(--primary); line-height: 1.45; }
+    .period-box { background: var(--bg); padding: 10px 12px; border-radius: 10px; margin-bottom: 12px; border: 1px solid var(--border); font-size: 0.86rem; }
+  </style>
+</head>
+<body>
+
+<div class="container">
+  <header>
+    <h1>Verlof Tracker (v0.8) <span id="header-year">2026</span></h1>
+    <button class="icon-btn" onclick="toggleSettings()">⚙️ Jaarstart / Regeling</button>
+  </header>
+
+  <!-- INSTELLINGEN / JAARSTART PANEEL -->
+  <div id="settings-panel" class="card hidden">
+    <h2>Jaarbasis & Reglement</h2>
+
+    <div class="row">
+      <div class="form-group">
+        <label>Kalenderjaar</label>
+        <input type="number" id="set-year" value="2026" onchange="previewCalc()">
+      </div>
+      <div class="form-group">
+        <label>Contracturen / week</label>
+        <input type="number" id="set-hours" value="40" step="0.5" min="1" max="40" onchange="previewCalc()">
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label>Functiegroep (Personeelsreglement)</label>
+      <select id="set-role" onchange="previewCalc()">
+        <option value="regular">Regulier (25 dagen + leeftijd/dienstjaren)</option>
+        <option value="accountant">Accountant-medewerker / Salary-partner (vast 30 dagen)</option>
+      </select>
+    </div>
+
+    <div id="date-based-group">
+      <div class="row">
+        <div class="form-group">
+          <label>Geboortedatum</label>
+          <input type="date" id="set-birthdate" onchange="previewCalc()">
+        </div>
+        <div class="form-group">
+          <label>Datum in dienst</label>
+          <input type="date" id="set-startdate" onchange="previewCalc()">
+        </div>
+      </div>
+    </div>
+
+    <div class="row">
+      <div class="form-group">
+        <label>Maanden in dienst dit jaar</label>
+        <input type="number" id="set-months" value="12" min="1" max="12" onchange="previewCalc()">
+      </div>
+      <div class="form-group">
+        <label>Gekocht (uren)</label>
+        <input type="text" inputmode="decimal" id="set-bought" value="0" placeholder="bijv. 8 of 4,5" oninput="normalizeDecimalComma(this); previewCalc()">
+      </div>
+    </div>
+
+    <div class="calc-preview" id="calc-preview-text">
+      Berekend basisverlof: <strong>200,00 uur</strong>
+    </div>
+
+    <div class="form-group">
+      <label>Meegenomen uit vorig jaar (max. 40 uur)</label>
+      <input type="text" inputmode="decimal" id="set-carryover" value="0" placeholder="max. 40" oninput="normalizeDecimalComma(this)">
+    </div>
+
+    <button class="btn" onclick="saveSettings()">Instellingen Opslaan</button>
+    <button class="btn btn-secondary" onclick="exportData()">💾 Exporteer Back-up (JSON)</button>
+  </div>
+
+  <!-- LIVE VERLOFOVERZICHT -->
+  <div class="balance-card">
+    <div class="balance-label">Vrij besteedbaar saldo (na gepland)</div>
+    <div class="balance-main" id="bal-available">0,00 uur</div>
+    <div class="balance-sub">
+      <div><span>Basis + Overdracht</span><strong id="bal-start">0,00 u</strong></div>
+      <div><span>Opbouw (TvT / Extra)</span><strong id="bal-earned">+0,00 u</strong></div>
+      <div><span>Reeds opgenomen</span><strong id="bal-taken">-0,00 u</strong></div>
+      <div><span>Gepland (toekomst)</span><strong id="bal-planned">-0,00 u</strong></div>
+    </div>
+  </div>
+
+  <!-- INVOER MUTATIE -->
+  <div class="card">
+    <div class="tabs">
+      <button class="tab active-minus" id="tab-minus" onclick="setMode('minus')">− Verlof Opnemen</button>
+      <button class="tab" id="tab-plus" onclick="setMode('plus')">+ Uren Opbouwen</button>
+    </div>
+
+    <div class="form-group">
+      <label>Type mutatie</label>
+      <select id="entry-type" onchange="handleTypeChange()"></select>
+    </div>
+
+    <!-- Standaard invoer (Datum + Uren) -->
+    <div id="single-entry-fields">
+      <div class="row">
+        <div class="form-group">
+          <label>Datum</label>
+          <input type="date" id="entry-date">
+        </div>
+        <div class="form-group">
+          <label>Aantal uren</label>
+          <input type="text" inputmode="decimal" id="entry-hours" placeholder="bijv. 8 of 4,5" oninput="normalizeDecimalComma(this)">
+        </div>
+      </div>
+    </div>
+
+    <!-- Periode-invoer (Begindatum + Einddatum) -->
+    <div id="period-entry-fields" class="hidden">
+      <div class="row">
+        <div class="form-group">
+          <label>Begindatum</label>
+          <input type="date" id="period-start" onchange="updatePeriodPreview()">
+        </div>
+        <div class="form-group">
+          <label>Einddatum</label>
+          <input type="date" id="period-end" onchange="updatePeriodPreview()">
+        </div>
+      </div>
+      <div class="period-box" id="period-calc-preview">
+        Werkdagen (ma–vr): <strong>0 dagen</strong> → <strong>0,00 uur</strong>
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label>Opmerking (optioneel)</label>
+      <input type="text" id="entry-note" placeholder="bijv. Zomervakantie of Klant X">
+    </div>
+
+    <button class="btn" id="submit-btn" onclick="addEntry()">Opname Toevoegen</button>
+  </div>
+
+  <!-- GEPLANDE OPNAMES (TOEKOMST) -->
+  <div class="card">
+    <h2>📅 Geplande opnames (toekomst)</h2>
+    <div id="planned-list"></div>
+  </div>
+
+  <!-- HISTORIE -->
+  <div class="card">
+    <h2>🕒 Historie (t/m vandaag)</h2>
+    <div id="history-list"></div>
+  </div>
+
+  <!-- VASTE REGLEMENT-UREN, FEESTDAGEN & BIJZONDER VERLOF OVERZICHT (ONDERAAN) -->
+  <div class="card">
+    <h2>📌 Reglement-uren, Feestdagen & Bijzonder Verlof</h2>
+    <div id="calendar-rules-list"></div>
+  </div>
+</div>
+
+<script>
+  const TYPES_MINUS = [
+    { id: 'vrij_uren', label: 'Vrij (uren)', deducts: true, isPeriod: false },
+    { id: 'vrij_periode', label: 'Vrij (periode)', deducts: true, isPeriod: true }
+  ];
+
+  const TYPES_PLUS = [
+    { id: 'overuren', label: 'Overuren', deducts: false, isPeriod: false },
+    { id: 'overig', label: 'Overig', deducts: false, isPeriod: false }
+  ];
+
+  const WEEKDAYS_NL = ['zondag', 'maandag', 'dinsdag', 'woensdag', 'donderdag', 'vrijdag', 'zaterdag'];
+
+  const BIJZONDER_VERLOF_1_A_L = [
+    { code: '1.a', title: 'Ondertrouw van de werknemer', badge: '1 dag' },
+    { code: '1.b', title: 'Huwelijk van de werknemer', badge: '2 dagen' },
+    { code: '1.c', title: 'Bevalling van de echtgenote / partner', badge: '2 dagen' },
+    { code: '1.d', title: '25- of 40-jarig dienstverband of echtvereniging van de werknemer', badge: '2 dagen' },
+    { code: '1.e', title: 'Huwelijk van ouders, schoonouders, broers, zwagers, zusters, schoonzusters of van kinderen van de werknemer', badge: '1 dag' },
+    { code: '1.f', title: '25-, 40-, 50- of 60-jarige echtvereniging van ouders of schoonouders van de werknemer', badge: '1 dag' },
+    { code: '1.g', title: 'Overlijden van echtgeno(o)t(e)/partner of inwonende eigen-, stief- of pleegkinderen (ook niet-inwonende eigen-/stief-/pleegkinderen zonder echtgeno(o)t(e)/partner)', badge: 'Dag overlijden t/m uitvaart' },
+    { code: '1.h', title: 'Overlijden van niet-inwonende eigen-, stief- of pleegkinderen', badge: 'Min. 2 dagen' },
+    { code: '1.i', title: 'Overlijden van ouders, schoonouders, stief- of pleegouders', badge: '2 dagen (of t/m uitvaart bij regeling)' },
+    { code: '1.j', title: 'Overlijden van grootouders, broers of zusters (incl. zwagers/schoonzusters)', badge: 'Benodigde tijd, min. 1 dag' },
+    { code: '1.k', title: 'Afleggen van examens (conform studiekostenregeling)', badge: 'Benodigde tijd' },
+    { code: '1.l', title: 'Verhuizing', badge: '1 dag (max. 1x per 3 jaar)' }
+  ];
+
+  let currentMode = 'minus';
+  let state = {
+    settings: {
+      year: new Date().getFullYear(),
+      hoursPerWeek: 40,
+      role: 'regular',
+      birthDate: '',
+      startDate: '',
+      months: 12,
+      boughtHours: 0,
+      carryover: 0
+    },
+    entries: []
+  };
+
+  function parseIsoDateLocal(dateStr) {
+    if (!dateStr) return null;
+    const parts = dateStr.split('-');
+    if (parts.length !== 3) return null;
+    const y = parseInt(parts[0], 10);
+    const m = parseInt(parts[1], 10) - 1;
+    const d = parseInt(parts[2], 10);
+    return new Date(y, m, d);
+  }
+
+  function countWorkdaysMonFri(startStr, endStr) {
+    const start = parseIsoDateLocal(startStr);
+    const end = parseIsoDateLocal(endStr);
+    if (!start || !end || end < start) return 0;
+
+    let workdays = 0;
+    const cur = new Date(start.getFullYear(), start.getMonth(), start.getDate());
+    while (cur <= end) {
+      const day = cur.getDay();
+      if (day >= 1 && day <= 5) {
+        workdays += 1;
+      }
+      cur.setDate(cur.getDate() + 1);
+    }
+    return workdays;
+  }
+
+  function handleTypeChange() {
+    const typeId = document.getElementById('entry-type').value;
+    const isPeriod = currentMode === 'minus' && typeId === 'vrij_periode';
+
+    document.getElementById('single-entry-fields').classList.toggle('hidden', isPeriod);
+    document.getElementById('period-entry-fields').classList.toggle('hidden', !isPeriod);
+
+    if (isPeriod) {
+      if (!document.getElementById('period-start').value) {
+        document.getElementById('period-start').value = document.getElementById('entry-date').value;
+      }
+      if (!document.getElementById('period-end').value) {
+        document.getElementById('period-end').value = document.getElementById('period-start').value;
+      }
+      updatePeriodPreview();
+    }
+  }
+
+  function updatePeriodPreview() {
+    const startStr = document.getElementById('period-start').value;
+    const endStr = document.getElementById('period-end').value;
+    const preview = document.getElementById('period-calc-preview');
+
+    if (!startStr || !endStr) {
+      preview.innerHTML = 'Kies een begin- en einddatum.';
+      return;
+    }
+
+    const startDate = parseIsoDateLocal(startStr);
+    const endDate = parseIsoDateLocal(endStr);
+    if (endDate < startDate) {
+      preview.innerHTML = '<span style="color: var(--danger);">Einddatum ligt vóór begindatum.</span>';
+      return;
+    }
+
+    const days = countWorkdaysMonFri(startStr, endStr);
+    const hours = days * 8;
+    preview.innerHTML = `Werkdagen (ma–vr): <strong>${days} ${days === 1 ? 'dag' : 'dagen'}</strong> × 8 uur = <strong>${formatHours(hours)} uur</strong>`;
+  }
+
+  function normalizeDecimalComma(el) {
+    let val = el.value.replace(/\./g, ',').replace(/[^0-9,]/g, '');
+    const parts = val.split(',');
+    if (parts.length > 2) {
+      val = parts[0] + ',' + parts.slice(1).join('');
+    }
+    el.value = val;
+  }
+
+  function parseDutchNumber(val) {
+    if (typeof val === 'number') return isNaN(val) ? 0 : val;
+    if (typeof val !== 'string') return 0;
+    const cleaned = val.trim().replace(',', '.');
+    const parsed = parseFloat(cleaned);
+    return isNaN(parsed) ? 0 : parsed;
+  }
+
+  function formatEditableComma(val) {
+    const num = parseDutchNumber(val);
+    if (num === 0) return '0';
+    return String(num).replace('.', ',');
+  }
+
+  function calcFullYearsOnJan1(dateStr, year) {
+    if (!dateStr || !year) return 0;
+    const parts = dateStr.split('-');
+    if (parts.length !== 3) return 0;
+    const bYear = parseInt(parts[0], 10);
+    const bMonth = parseInt(parts[1], 10);
+    const bDay = parseInt(parts[2], 10);
+
+    let years = Number(year) - bYear;
+    if (bMonth > 1 || (bMonth === 1 && bDay > 1)) {
+      years -= 1;
+    }
+    return Math.max(0, years);
+  }
+
+  function getBonusDays(ageOnJan1, serviceYearsOnJan1) {
+    let bonus = 0;
+    if (ageOnJan1 >= 30 || serviceYearsOnJan1 >= 3) bonus = Math.max(bonus, 1);
+    if (ageOnJan1 >= 40 || serviceYearsOnJan1 >= 6) bonus = Math.max(bonus, 2);
+    if (ageOnJan1 >= 45 || serviceYearsOnJan1 >= 9) bonus = Math.max(bonus, 3);
+    if (ageOnJan1 >= 50) bonus = Math.max(bonus, 4);
+    if (ageOnJan1 >= 60) bonus = Math.max(bonus, 5);
+    return bonus;
+  }
+
+  function getEasterSunday(year) {
+    const a = year % 19;
+    const b = Math.floor(year / 100);
+    const c = year % 100;
+    const d = Math.floor(b / 4);
+    const e = b % 4;
+    const f = Math.floor((b + 8) / 25);
+    const g = Math.floor((b - f + 1) / 3);
+    const h = (19 * a + b - d - g + 15) % 30;
+    const i = Math.floor(c / 4);
+    const k = c % 4;
+    const l = (32 + 2 * e + 2 * i - h - k) % 7;
+    const m = Math.floor((a + 11 * h + 22 * l) / 451);
+    const month = Math.floor((h + l - 7 * m + 114) / 31);
+    const day = ((h + l - 7 * m + 114) % 31) + 1;
+    return new Date(year, month - 1, day);
+  }
+
+  function addDaysToDate(dateObj, days) {
+    return new Date(dateObj.getFullYear(), dateObj.getMonth(), dateObj.getDate() + days);
+  }
+
+  function formatDutchDateWithWeekday(dateObj) {
+    const day = String(dateObj.getDate()).padStart(2, '0');
+    const month = String(dateObj.getMonth() + 1).padStart(2, '0');
+    const year = dateObj.getFullYear();
+    const weekday = WEEKDAYS_NL[dateObj.getDay()];
+    return `${day}-${month}-${year} (${weekday})`;
+  }
+
+  function getBirthdayInYear(birthDateStr, year) {
+    if (!birthDateStr) return null;
+    const parts = birthDateStr.split('-');
+    if (parts.length !== 3) return null;
+    const month = parseInt(parts[1], 10);
+    const day = parseInt(parts[2], 10);
+    if (!month || !day) return null;
+
+    const candidate = new Date(year, month - 1, day);
+    if (candidate.getMonth() !== month - 1) {
+      return new Date(year, month, 0);
+    }
+    return candidate;
+  }
+
+  function getHolidaysForYear(year) {
+    const easterSunday = getEasterSunday(year);
+    const goodFriday = addDaysToDate(easterSunday, -2);
+    const easterMonday = addDaysToDate(easterSunday, 1);
+    const ascensionDay = addDaysToDate(easterSunday, 39);
+    const whitSunday = addDaysToDate(easterSunday, 49);
+    const whitMonday = addDaysToDate(easterSunday, 50);
+
+    return [
+      { name: 'Nieuwjaarsdag', date: new Date(year, 0, 1) },
+      { name: 'Goede Vrijdag', date: goodFriday },
+      { name: 'Eerste Paasdag', date: easterSunday },
+      { name: 'Tweede Paasdag', date: easterMonday },
+      { name: 'Koningsdag', date: new Date(year, 3, 27) },
+      { name: 'Bevrijdingsdag', date: new Date(year, 4, 5) },
+      { name: 'Hemelvaartsdag', date: ascensionDay },
+      { name: 'Eerste Pinksterdag', date: whitSunday },
+      { name: 'Tweede Pinksterdag', date: whitMonday },
+      { name: 'Eerste Kerstdag', date: new Date(year, 11, 25) },
+      { name: 'Tweede Kerstdag', date: new Date(year, 11, 26) }
+    ].sort((a, b) => a.date - b.date);
+  }
+
+  function renderCalendarAndHandbookRules(year, birthDateStr) {
+    const container = document.getElementById('calendar-rules-list');
+    const holidays = getHolidaysForYear(year);
+
+    const dec24 = new Date(year, 11, 24);
+    const dec5 = new Date(year, 11, 5);
+    const dec31 = new Date(year, 11, 31);
+    const birthdayDate = getBirthdayInYear(birthDateStr, year);
+
+    const fixedRuleItems = [
+      {
+        title: '24 december',
+        meta: formatDutchDateWithWeekday(dec24),
+        badge: '4,00 uur'
+      },
+      {
+        title: '31 december',
+        meta: formatDutchDateWithWeekday(dec31),
+        badge: '4,00 uur'
+      },
+      {
+        title: 'Persoonlijke verjaardag',
+        meta: birthdayDate
+          ? formatDutchDateWithWeekday(birthdayDate)
+          : 'Geboortedatum invullen in Jaarstart / Regeling',
+        badge: '1,00 uur'
+      },
+      {
+        title: '5 december',
+        meta: formatDutchDateWithWeekday(dec5),
+        badge: '1,00 uur'
+      }
+    ];
+
+    const fixedRuleRows = fixedRuleItems.map(item => `
+      <div class="entry-item">
+        <div class="entry-info">
+          <strong>${item.title}</strong>
+          <small>${item.meta}</small>
+        </div>
+        <div class="entry-right">
+          <span class="badge badge-plus">${item.badge}</span>
+        </div>
+      </div>
+    `).join('');
+
+    const holidayRows = holidays.map(h => `
+      <div class="entry-item">
+        <div class="entry-info">
+          <strong>${h.name}</strong>
+          <small>${formatDutchDateWithWeekday(h.date)}</small>
+        </div>
+        <div class="entry-right">
+          <span class="badge badge-info">Feestdag</span>
+        </div>
+      </div>
+    `).join('');
+
+    const bijzonderRows = BIJZONDER_VERLOF_1_A_L.map(item => `
+      <div class="entry-item">
+        <div class="entry-info">
+          <strong>${item.code}. ${item.title}</strong>
+          <small>Hoofdstuk 3 – Bijzonder verlof (paragraaf 1.${item.code.split('.')[1]})</small>
+        </div>
+        <div class="entry-right">
+          <span class="badge badge-neutral">${item.badge}</span>
+        </div>
+      </div>
+    `).join('');
+
+    container.innerHTML = `
+      <div class="section-subtitle">Vaste reglement-uren</div>
+      ${fixedRuleRows}
+      <div class="section-subtitle">Officiële feestdagen (${year})</div>
+      ${holidayRows}
+      <div class="section-subtitle">Bijzonder verlof (paragraaf 1.a t/m 1.l)</div>
+      ${bijzonderRows}
+    `;
+  }
+
+  function init() {
+    const saved = localStorage.getItem('verlof_tracker_v1');
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      const legacyBoughtHours = parsed.settings && typeof parsed.settings.boughtDays !== 'undefined'
+        ? parseDutchNumber(parsed.settings.boughtDays) * 8
+        : 0;
+      state = {
+        settings: {
+          ...state.settings,
+          ...(parsed.settings || {}),
+          boughtHours: parsed.settings && typeof parsed.settings.boughtHours !== 'undefined'
+            ? parseDutchNumber(parsed.settings.boughtHours)
+            : legacyBoughtHours
+        },
+        entries: Array.isArray(parsed.entries) ? parsed.entries : []
+      };
+    } else {
+      document.getElementById('settings-panel').classList.remove('hidden');
+    }
+
+    document.getElementById('set-year').value = state.settings.year;
+    document.getElementById('set-hours').value = state.settings.hoursPerWeek;
+    document.getElementById('set-role').value = state.settings.role;
+    document.getElementById('set-birthdate').value = state.settings.birthDate || '';
+    document.getElementById('set-startdate').value = state.settings.startDate || '';
+    document.getElementById('set-months').value = state.settings.months;
+    document.getElementById('set-bought').value = formatEditableComma(state.settings.boughtHours);
+    document.getElementById('set-carryover').value = formatEditableComma(state.settings.carryover);
+
+    const todayStr = new Date().toISOString().split('T')[0];
+    document.getElementById('entry-date').value = todayStr;
+    document.getElementById('period-start').value = todayStr;
+    document.getElementById('period-end').value = todayStr;
+
+    previewCalc();
+    setMode('minus');
+    render();
+  }
+
+  function evaluateEntitlement(s) {
+    const isAcc = s.role === 'accountant';
+    const year = parseInt(s.year, 10) || new Date().getFullYear();
+    const ageJan1 = calcFullYearsOnJan1(s.birthDate, year);
+    const serviceJan1 = calcFullYearsOnJan1(s.startDate, year);
+    const bonusDays = isAcc ? 0 : getBonusDays(ageJan1, serviceJan1);
+
+    const baseDays = isAcc ? 30 : (25 + bonusDays);
+    let proRataDays = baseDays * (Number(s.hoursPerWeek) / 40) * (Number(s.months) / 12);
+    proRataDays = Math.round(proRataDays * 100) / 100;
+
+    const rawHours = (proRataDays * 8) + parseDutchNumber(s.boughtHours);
+    const roundedHours = Math.max(0, Math.ceil(rawHours * 4) / 4);
+
+    return {
+      isAcc,
+      year,
+      ageJan1,
+      serviceJan1,
+      bonusDays,
+      hours: roundedHours
+    };
+  }
+
+  function calculateBaseHours(s) {
+    return evaluateEntitlement(s).hours;
+  }
+
+  function previewCalc() {
+    const tempSettings = {
+      year: document.getElementById('set-year').value,
+      hoursPerWeek: document.getElementById('set-hours').value,
+      role: document.getElementById('set-role').value,
+      birthDate: document.getElementById('set-birthdate').value,
+      startDate: document.getElementById('set-startdate').value,
+      months: document.getElementById('set-months').value,
+      boughtHours: document.getElementById('set-bought').value
+    };
+
+    const info = evaluateEntitlement(tempSettings);
+    document.getElementById('date-based-group').style.display = info.isAcc ? 'none' : 'block';
+
+    const detailText = info.isAcc
+      ? 'Accountant-medewerker / salary-partner: vast 30 dagen basis'
+      : `Per 1-1-${info.year}: ${info.ageJan1} jaar, ${info.serviceJan1} dienstjaren → +${info.bonusDays} extra dag(en)`;
+
+    document.getElementById('calc-preview-text').innerHTML =
+      `${detailText}<br>Berekend basisverlof (afgerond op kwartieren): <strong>${formatHours(info.hours)} uur</strong>`;
+  }
+
+  function saveSettings() {
+    let carry = parseDutchNumber(document.getElementById('set-carryover').value);
+    if (carry > 40) {
+      alert('Conform het personeelsreglement mag je maximaal 40 uur meenemen uit het vorige jaar. De waarde is aangepast naar 40 uur.');
+      carry = 40;
+      document.getElementById('set-carryover').value = '40';
+    }
+
+    const bought = Math.max(0, parseDutchNumber(document.getElementById('set-bought').value));
+
+    state.settings = {
+      year: parseInt(document.getElementById('set-year').value, 10) || new Date().getFullYear(),
+      hoursPerWeek: parseFloat(document.getElementById('set-hours').value) || 40,
+      role: document.getElementById('set-role').value,
+      birthDate: document.getElementById('set-birthdate').value || '',
+      startDate: document.getElementById('set-startdate').value || '',
+      months: parseInt(document.getElementById('set-months').value, 10) || 12,
+      boughtHours: bought,
+      carryover: Math.max(0, carry)
+    };
+
+    saveState();
+    toggleSettings();
+    render();
+  }
+
+  function toggleSettings() {
+    document.getElementById('settings-panel').classList.toggle('hidden');
+  }
+
+  function setMode(mode) {
+    currentMode = mode;
+    const tabMinus = document.getElementById('tab-minus');
+    const tabPlus = document.getElementById('tab-plus');
+    const select = document.getElementById('entry-type');
+    const btn = document.getElementById('submit-btn');
+
+    select.innerHTML = '';
+    if (mode === 'minus') {
+      tabMinus.className = 'tab active-minus';
+      tabPlus.className = 'tab';
+      TYPES_MINUS.forEach(t => select.add(new Option(t.label, t.id)));
+      btn.textContent = 'Opname Toevoegen';
+    } else {
+      tabMinus.className = 'tab';
+      tabPlus.className = 'tab active-plus';
+      TYPES_PLUS.forEach(t => select.add(new Option(t.label, t.id)));
+      btn.textContent = 'Opbouw Toevoegen';
+    }
+    handleTypeChange();
+  }
+
+  function addEntry() {
+    const typeId = document.getElementById('entry-type').value;
+    const note = document.getElementById('entry-note').value.trim();
+    const typeObj = (currentMode === 'minus' ? TYPES_MINUS : TYPES_PLUS).find(t => t.id === typeId);
+
+    if (currentMode === 'minus' && typeObj.isPeriod) {
+      const startStr = document.getElementById('period-start').value;
+      const endStr = document.getElementById('period-end').value;
+      if (!startStr || !endStr) {
+        alert('Vul een geldige begin- en einddatum in.');
+        return;
+      }
+      const startDate = parseIsoDateLocal(startStr);
+      const endDate = parseIsoDateLocal(endStr);
+      if (endDate < startDate) {
+        alert('De einddatum kan niet vóór de begindatum liggen.');
+        return;
+      }
+      const workdays = countWorkdaysMonFri(startStr, endStr);
+      const hours = workdays * 8;
+      if (workdays <= 0 || hours <= 0) {
+        alert('Er zijn 0 werkdagen (maandag t/m vrijdag) in deze periode geselecteerd.');
+        return;
+      }
+
+      const periodLabel = startStr === endStr
+        ? formatDate(startStr)
+        : `${formatDate(startStr)} t/m ${formatDate(endStr)}`;
+
+      state.entries.push({
+        id: Date.now(),
+        mode: currentMode,
+        date: startStr,
+        endDate: endStr,
+        dateDisplay: `${periodLabel} (${workdays} ${workdays === 1 ? 'werkdag' : 'werkdagen'})`,
+        hours: hours,
+        typeLabel: typeObj.label,
+        deducts: typeObj.deducts,
+        note: note
+      });
+    } else {
+      const date = document.getElementById('entry-date').value;
+      const hours = parseDutchNumber(document.getElementById('entry-hours').value);
+
+      if (!date || isNaN(hours) || hours <= 0) {
+        alert('Vul een geldige datum en een aantal uren groter dan 0 in (bijv. 4,5).');
+        return;
+      }
+
+      state.entries.push({
+        id: Date.now(),
+        mode: currentMode,
+        date: date,
+        dateDisplay: formatDate(date),
+        hours: hours,
+        typeLabel: typeObj.label,
+        deducts: typeObj.deducts,
+        note: note
+      });
+    }
+
+    document.getElementById('entry-hours').value = '';
+    document.getElementById('entry-note').value = '';
+    saveState();
+    render();
+  }
+
+  function deleteEntry(id) {
+    if (confirm('Weet je zeker dat je deze regel wilt verwijderen?')) {
+      state.entries = state.entries.filter(e => e.id !== id);
+      saveState();
+      render();
+    }
+  }
+
+  function saveState() {
+    localStorage.setItem('verlof_tracker_v1', JSON.stringify(state));
+  }
+
+  function formatHours(num) {
+    return num.toLocaleString('nl-NL', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function formatDate(dateStr) {
+    if (!dateStr) return '';
+    const [y, m, d] = dateStr.split('-');
+    return `${d}-${m}-${y}`;
+  }
+
+  function render() {
+    const activeYear = parseInt(state.settings.year, 10) || new Date().getFullYear();
+    document.getElementById('header-year').textContent = activeYear;
+    renderCalendarAndHandbookRules(activeYear, state.settings.birthDate);
+
+    const today = new Date().toISOString().split('T')[0];
+
+    const baseHours = calculateBaseHours(state.settings);
+    const startTotal = baseHours + parseDutchNumber(state.settings.carryover);
+
+    let earned = 0;
+    let takenPast = 0;
+    let plannedFuture = 0;
+
+    const plannedItems = [];
+    const historyItems = [];
+
+    const sorted = [...state.entries].sort((a, b) => a.date.localeCompare(b.date));
+
+    sorted.forEach(item => {
+      if (item.mode === 'plus') {
+        earned += item.hours;
+        historyItems.unshift(item);
+      } else {
+        const compareDate = item.endDate || item.date;
+        if (compareDate > today) {
+          if (item.deducts) plannedFuture += item.hours;
+          plannedItems.push(item);
+        } else {
+          if (item.deducts) takenPast += item.hours;
+          historyItems.unshift(item);
+        }
+      }
+    });
+
+    const available = startTotal + earned - takenPast - plannedFuture;
+
+    document.getElementById('bal-available').textContent = `${formatHours(available)} uur`;
+    document.getElementById('bal-start').textContent = `${formatHours(startTotal)} u`;
+    document.getElementById('bal-earned').textContent = `+${formatHours(earned)} u`;
+    document.getElementById('bal-taken').textContent = `-${formatHours(takenPast)} u`;
+    document.getElementById('bal-planned').textContent = `-${formatHours(plannedFuture)} u`;
+
+    renderList('planned-list', plannedItems, 'Geen toekomstige verlofdagen gepland.');
+    renderList('history-list', historyItems, 'Nog geen mutaties ingevoerd.');
+  }
+
+  function renderList(elementId, items, emptyText) {
+    const container = document.getElementById(elementId);
+    if (items.length === 0) {
+      container.innerHTML = `<p class="empty-msg">${emptyText}</p>`;
+      return;
+    }
+
+    container.innerHTML = items.map(item => {
+      let badgeClass = item.mode === 'plus' ? 'badge-plus' : (item.deducts ? 'badge-minus' : 'badge-neutral');
+      let prefix = item.mode === 'plus' ? '+' : (item.deducts ? '−' : '');
+      const dateText = item.dateDisplay || formatDate(item.date);
+      return `
+        <div class="entry-item">
+          <div class="entry-info">
+            <strong>${item.typeLabel}</strong>
+            <small>${dateText}${item.note ? ' • ' + item.note : ''}</small>
+          </div>
+          <div class="entry-right">
+            <span class="badge ${badgeClass}">${prefix}${formatHours(item.hours)} u</span>
+            <button class="del-btn" onclick="deleteEntry(${item.id})" title="Verwijderen">✕</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  async function exportData() {
+    const jsonText = JSON.stringify(state, null, 2);
+    const filename = `verlof-backup-${state.settings.year}.json`;
+
+    try {
+      const file = new File([jsonText], filename, { type: 'application/json' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({
+          files: [file],
+          title: 'Verlof Tracker Back-up',
+          text: filename
+        });
+        return;
+      }
+    } catch (_) {
+      // Val terug op download of klembord in WebView
+    }
+
+    try {
+      const blob = new Blob([jsonText], { type: 'application/json' });
+      const url = URL.createObjectURL(url);
+      const dlAnchor = document.createElement('a');
+      dlAnchor.href = url;
+      dlAnchor.download = filename;
+      document.body.appendChild(dlAnchor);
+      dlAnchor.click();
+      dlAnchor.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (_) {
+      // Negeer als download geblokkeerd is in WebView
+    }
+
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      try {
+        await navigator.clipboard.writeText(jsonText);
+        alert('Back-up (JSON) is naar het klembord gekopieerd zodat je deze veilig kunt opslaan.');
+        return;
+      } catch (_) {}
+    }
+
+    alert('Back-up voorbereid.');
+  }
+
+  init();
+</script>
+</body>
+</html>
