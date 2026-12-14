@@ -6,7 +6,11 @@
   <meta name="theme-color" content="#0f172a">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <title>Verlof Tracker (v0.9)</title>
+  <title>Verlof Tracker (v1.0)</title>
+  <!-- Lokale bibliotheken voor Excel (.xlsx) en PDF export -->
+  <script src="xlsx.full.min.js"></script>
+  <script src="jspdf.umd.min.js"></script>
+  <script src="jspdf.plugin.autotable.min.js"></script>
   <style>
     :root {
       --bg: #f1f5f9;
@@ -37,7 +41,18 @@
     .container { max-width: 500px; margin: 0 auto; }
 
     header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; gap: 8px; }
-    header h1 { font-size: 1.25rem; margin: 0; font-weight: 700; }
+    header h1 { font-size: 1.25rem; margin: 0; font-weight: 700; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .year-select-header {
+      background: var(--card);
+      border: 1px solid var(--border);
+      color: var(--primary);
+      font-weight: 800;
+      font-size: 1.05rem;
+      padding: 4px 8px;
+      border-radius: 8px;
+      width: auto;
+      cursor: pointer;
+    }
     .icon-btn { background: var(--card); border: 1px solid var(--border); color: var(--text); padding: 8px 12px; border-radius: 10px; font-size: 0.88rem; cursor: pointer; font-weight: 600; white-space: nowrap; }
 
     /* Hoofdnavigatie Tabs */
@@ -108,6 +123,10 @@
     }
     .btn:active { transform: scale(0.99); }
     .btn-secondary { background: var(--bg); color: var(--text); border: 1px solid var(--border); margin-top: 8px; font-size: 0.88rem; }
+    .btn-accent { background: rgba(37, 99, 235, 0.12); color: var(--primary); border: 1px solid rgba(37, 99, 235, 0.3); margin-top: 8px; font-size: 0.88rem; }
+
+    .divider { height: 1px; background: var(--border); margin: 16px 0; }
+    .sub-heading { font-size: 0.82rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; color: var(--muted); margin: 0 0 8px 0; }
 
     /* Lijsten */
     .entry-item {
@@ -147,13 +166,16 @@
 
 <div class="container">
   <header>
-    <h1>Verlof Tracker (v0.9) <span id="header-year">2026</span></h1>
-    <button class="icon-btn" onclick="toggleSettings()">⚙️ Jaarstart / Regeling</button>
+    <h1>
+      Verlof Tracker (v1.0)
+      <select id="header-year-select" class="year-select-header" onchange="switchActiveYear(this.value)" title="Kies kalenderjaar"></select>
+    </h1>
+    <button class="icon-btn" onclick="toggleSettings()">⚙️ Jaar & Export</button>
   </header>
 
-  <!-- INSTELLINGEN / JAARSTART PANEEL -->
+  <!-- INSTELLINGEN / JAARSTART / EXPORT PANEEL -->
   <div id="settings-panel" class="card hidden">
-    <h2>Jaarbasis & Reglement</h2>
+    <h2>Jaarbasis & Reglement (<span id="settings-year-title">2026</span>)</h2>
 
     <div class="row">
       <div class="form-group">
@@ -208,8 +230,24 @@
     </div>
 
     <button class="btn" onclick="saveSettings()">Instellingen Opslaan</button>
-    <button class="btn btn-secondary" onclick="exportData()">💾 Exporteer Back-up (JSON)</button>
-    <button class="btn btn-secondary" onclick="triggerRestore()">📂 Herstel Back-up (JSON)</button>
+
+    <div class="divider"></div>
+    <div class="sub-heading">Jaarwisseling & Meerjarenbeheer</div>
+    <button class="btn btn-accent" onclick="rolloverToNextYear()">➡️ Start volgend jaar (saldo overdragen)</button>
+
+    <div class="divider"></div>
+    <div class="sub-heading">Jaaroverzicht Exporteren (<span id="export-year-title">2026</span>)</div>
+    <div class="row">
+      <button class="btn btn-secondary" onclick="exportExcelYear()">📊 Excel (.xlsx)</button>
+      <button class="btn btn-secondary" onclick="exportPdfYear()">📄 PDF Overzicht</button>
+    </div>
+
+    <div class="divider"></div>
+    <div class="sub-heading">Back-up (Alle jaren)</div>
+    <div class="row">
+      <button class="btn btn-secondary" onclick="exportData()">💾 Exporteer JSON</button>
+      <button class="btn btn-secondary" onclick="triggerRestore()">📂 Herstel JSON</button>
+    </div>
     <input type="file" id="restore-file-input" accept=".json,application/json" class="hidden" onchange="handleRestoreFile(event)">
   </div>
 
@@ -227,7 +265,7 @@
       <div class="balance-main" id="bal-available">0,00 uur</div>
       <div class="balance-sub">
         <div><span>Basis + Overdracht</span><strong id="bal-start">0,00 u</strong></div>
-        <div><span>Opbouw (TvT / Extra)</span><strong id="bal-earned">+0,00 u</strong></div>
+        <div><span>Opbouw (Overuren / Overig)</span><strong id="bal-earned">+0,00 u</strong></div>
         <div><span>Reeds opgenomen</span><strong id="bal-taken">-0,00 u</strong></div>
         <div><span>Gepland (toekomst)</span><strong id="bal-planned">-0,00 u</strong></div>
       </div>
@@ -335,19 +373,48 @@
   ];
 
   let currentMode = 'minus';
-  let state = {
-    settings: {
-      year: new Date().getFullYear(),
-      hoursPerWeek: 40,
-      role: 'regular',
-      birthDate: '',
-      startDate: '',
+  const defaultYear = new Date().getFullYear();
+
+  function createDefaultYearSettings(year, baseProfile = {}) {
+    return {
+      year: Number(year),
+      hoursPerWeek: baseProfile.hoursPerWeek ?? 40,
+      role: baseProfile.role || 'regular',
+      birthDate: baseProfile.birthDate || '',
+      startDate: baseProfile.startDate || '',
       months: 12,
       boughtHours: 0,
       carryover: 0
+    };
+  }
+
+  // Meerjaren datastructuur (v2), met automatische migratie van v1
+  let appData = {
+    activeYear: defaultYear,
+    profile: {
+      hoursPerWeek: 40,
+      role: 'regular',
+      birthDate: '',
+      startDate: ''
     },
-    entries: []
+    years: {
+      [defaultYear]: {
+        settings: createDefaultYearSettings(defaultYear),
+        entries: []
+      }
+    }
   };
+
+  function getActiveYearData() {
+    const yr = Number(appData.activeYear) || defaultYear;
+    if (!appData.years[yr]) {
+      appData.years[yr] = {
+        settings: createDefaultYearSettings(yr, appData.profile),
+        entries: []
+      };
+    }
+    return appData.years[yr];
+  }
 
   function switchMainTab(tab) {
     const isTracker = tab === 'tracker';
@@ -564,7 +631,7 @@
         title: 'Persoonlijke verjaardag',
         meta: birthdayDate
           ? formatDutchDateWithWeekday(birthdayDate)
-          : 'Geboortedatum invullen in Jaarstart / Regeling',
+          : 'Geboortedatum invullen in Jaar & Export',
         badge: '1,00 uur'
       },
       {
@@ -620,46 +687,106 @@
     `;
   }
 
+  function renderYearSelector() {
+    const select = document.getElementById('header-year-select');
+    const yearKeys = Object.keys(appData.years).map(Number).sort((a, b) => a - b);
+    select.innerHTML = yearKeys.map(y =>
+      `<option value="${y}" ${y === Number(appData.activeYear) ? 'selected' : ''}>${y}</option>`
+    ).join('');
+  }
+
+  function switchActiveYear(yearVal) {
+    const targetYear = parseInt(yearVal, 10);
+    if (!targetYear) return;
+    appData.activeYear = targetYear;
+    getActiveYearData();
+    populateSettingsFields();
+    setDefaultDatesForActiveYear();
+    saveState();
+    render();
+  }
+
+  function setDefaultDatesForActiveYear() {
+    const activeYear = Number(appData.activeYear);
+    const now = new Date();
+    const defaultDate = activeYear === now.getFullYear()
+      ? now.toISOString().split('T')[0]
+      : `${activeYear}-01-02`;
+    document.getElementById('entry-date').value = defaultDate;
+    document.getElementById('period-start').value = defaultDate;
+    document.getElementById('period-end').value = defaultDate;
+  }
+
   function populateSettingsFields() {
-    document.getElementById('set-year').value = state.settings.year;
-    document.getElementById('set-hours').value = state.settings.hoursPerWeek;
-    document.getElementById('set-role').value = state.settings.role;
-    document.getElementById('set-birthdate').value = state.settings.birthDate || '';
-    document.getElementById('set-startdate').value = state.settings.startDate || '';
-    document.getElementById('set-months').value = state.settings.months;
-    document.getElementById('set-bought').value = formatEditableComma(state.settings.boughtHours);
-    document.getElementById('set-carryover').value = formatEditableComma(state.settings.carryover);
+    const yearData = getActiveYearData();
+    const s = yearData.settings;
+    document.getElementById('settings-year-title').textContent = s.year;
+    document.getElementById('export-year-title').textContent = s.year;
+    document.getElementById('set-year').value = s.year;
+    document.getElementById('set-hours').value = s.hoursPerWeek;
+    document.getElementById('set-role').value = s.role;
+    document.getElementById('set-birthdate').value = s.birthDate || '';
+    document.getElementById('set-startdate').value = s.startDate || '';
+    document.getElementById('set-months').value = s.months;
+    document.getElementById('set-bought').value = formatEditableComma(s.boughtHours);
+    document.getElementById('set-carryover').value = formatEditableComma(s.carryover);
     previewCalc();
   }
 
+  function migrateSingleYearObj(raw) {
+    const legacyBought = raw.settings && typeof raw.settings.boughtDays !== 'undefined'
+      ? parseDutchNumber(raw.settings.boughtDays) * 8
+      : 0;
+    const yr = parseInt(raw.settings?.year, 10) || defaultYear;
+    const settings = {
+      year: yr,
+      hoursPerWeek: parseFloat(raw.settings?.hoursPerWeek) || 40,
+      role: raw.settings?.role === 'accountant' ? 'accountant' : 'regular',
+      birthDate: raw.settings?.birthDate || '',
+      startDate: raw.settings?.startDate || '',
+      months: parseInt(raw.settings?.months, 10) || 12,
+      boughtHours: typeof raw.settings?.boughtHours !== 'undefined'
+        ? parseDutchNumber(raw.settings.boughtHours)
+        : legacyBought,
+      carryover: parseDutchNumber(raw.settings?.carryover)
+    };
+    return {
+      activeYear: yr,
+      profile: {
+        hoursPerWeek: settings.hoursPerWeek,
+        role: settings.role,
+        birthDate: settings.birthDate,
+        startDate: settings.startDate
+      },
+      years: {
+        [yr]: {
+          settings,
+          entries: Array.isArray(raw.entries) ? raw.entries : []
+        }
+      }
+    };
+  }
+
   function init() {
-    const saved = localStorage.getItem('verlof_tracker_v1');
-    if (saved) {
-      const parsed = JSON.parse(saved);
-      const legacyBoughtHours = parsed.settings && typeof parsed.settings.boughtDays !== 'undefined'
-        ? parseDutchNumber(parsed.settings.boughtDays) * 8
-        : 0;
-      state = {
-        settings: {
-          ...state.settings,
-          ...(parsed.settings || {}),
-          boughtHours: parsed.settings && typeof parsed.settings.boughtHours !== 'undefined'
-            ? parseDutchNumber(parsed.settings.boughtHours)
-            : legacyBoughtHours
-        },
-        entries: Array.isArray(parsed.entries) ? parsed.entries : []
-      };
+    const savedV2 = localStorage.getItem('verlof_tracker_v2');
+    const savedV1 = localStorage.getItem('verlof_tracker_v1');
+
+    if (savedV2) {
+      const parsed = JSON.parse(savedV2);
+      if (parsed && parsed.years) {
+        appData = parsed;
+      }
+    } else if (savedV1) {
+      const parsedV1 = JSON.parse(savedV1);
+      appData = migrateSingleYearObj(parsedV1);
+      saveState();
     } else {
       document.getElementById('settings-panel').classList.remove('hidden');
     }
 
+    getActiveYearData();
     populateSettingsFields();
-
-    const todayStr = new Date().toISOString().split('T')[0];
-    document.getElementById('entry-date').value = todayStr;
-    document.getElementById('period-start').value = todayStr;
-    document.getElementById('period-end').value = todayStr;
-
+    setDefaultDatesForActiveYear();
     setMode('minus');
     render();
   }
@@ -684,12 +811,62 @@
       ageJan1,
       serviceJan1,
       bonusDays,
+      baseDays,
+      proRataDays,
       hours: roundedHours
     };
   }
 
   function calculateBaseHours(s) {
     return evaluateEntitlement(s).hours;
+  }
+
+  function computeYearSummary(yearData) {
+    const s = yearData.settings;
+    const today = new Date().toISOString().split('T')[0];
+    const info = evaluateEntitlement(s);
+    const carryover = parseDutchNumber(s.carryover);
+    const startTotal = info.hours + carryover;
+
+    let earned = 0;
+    let takenPast = 0;
+    let plannedFuture = 0;
+    const plannedItems = [];
+    const historyItems = [];
+
+    const sorted = [...(yearData.entries || [])].sort((a, b) => a.date.localeCompare(b.date));
+
+    sorted.forEach(item => {
+      if (item.mode === 'plus') {
+        earned += item.hours;
+        historyItems.unshift(item);
+      } else {
+        const compareDate = item.endDate || item.date;
+        if (compareDate > today) {
+          if (item.deducts) plannedFuture += item.hours;
+          plannedItems.push(item);
+        } else {
+          if (item.deducts) takenPast += item.hours;
+          historyItems.unshift(item);
+        }
+      }
+    });
+
+    const available = startTotal + earned - takenPast - plannedFuture;
+
+    return {
+      info,
+      carryover,
+      baseHours: info.hours,
+      startTotal,
+      earned,
+      takenPast,
+      plannedFuture,
+      available,
+      plannedItems,
+      historyItems,
+      sortedEntries: sorted
+    };
   }
 
   function previewCalc() {
@@ -722,10 +899,12 @@
       document.getElementById('set-carryover').value = '40';
     }
 
+    const newYear = parseInt(document.getElementById('set-year').value, 10) || defaultYear;
+    const oldYear = Number(appData.activeYear);
     const bought = Math.max(0, parseDutchNumber(document.getElementById('set-bought').value));
 
-    state.settings = {
-      year: parseInt(document.getElementById('set-year').value, 10) || new Date().getFullYear(),
+    const updatedSettings = {
+      year: newYear,
       hoursPerWeek: parseFloat(document.getElementById('set-hours').value) || 40,
       role: document.getElementById('set-role').value,
       birthDate: document.getElementById('set-birthdate').value || '',
@@ -735,9 +914,69 @@
       carryover: Math.max(0, carry)
     };
 
+    appData.profile = {
+      hoursPerWeek: updatedSettings.hoursPerWeek,
+      role: updatedSettings.role,
+      birthDate: updatedSettings.birthDate,
+      startDate: updatedSettings.startDate
+    };
+
+    if (!appData.years[newYear]) {
+      appData.years[newYear] = {
+        settings: updatedSettings,
+        entries: oldYear === newYear ? (appData.years[oldYear]?.entries || []) : []
+      };
+    } else {
+      appData.years[newYear].settings = updatedSettings;
+    }
+
+    appData.activeYear = newYear;
     saveState();
+    populateSettingsFields();
+    setDefaultDatesForActiveYear();
     toggleSettings();
     render();
+  }
+
+  function rolloverToNextYear() {
+    const currentYearData = getActiveYearData();
+    const currentYear = Number(currentYearData.settings.year);
+    const nextYear = currentYear + 1;
+    const summary = computeYearSummary(currentYearData);
+
+    const rawRemaining = Math.max(0, summary.available);
+    const cappedCarryover = Math.min(40, Math.round(rawRemaining * 4) / 4);
+
+    const msg = appData.years[nextYear]
+      ? `Het jaar ${nextYear} bestaat al. Wil je de overdracht voor ${nextYear} bijwerken naar ${formatHours(cappedCarryover)} uur (uit huidig saldo ${formatHours(rawRemaining)} uur, max. 40 uur)?`
+      : `Wil je het nieuwe kalenderjaar ${nextYear} aanmaken?\n\nResterend saldo ${currentYear}: ${formatHours(rawRemaining)} uur\nMeegenomen naar ${nextYear} (max. 40 uur): ${formatHours(cappedCarryover)} uur\n\nLeeftijd en dienstjaren worden automatisch per 1-1-${nextYear} berekend.`;
+
+    if (!confirm(msg)) return;
+
+    const baseProfile = {
+      hoursPerWeek: currentYearData.settings.hoursPerWeek,
+      role: currentYearData.settings.role,
+      birthDate: currentYearData.settings.birthDate,
+      startDate: currentYearData.settings.startDate
+    };
+
+    if (!appData.years[nextYear]) {
+      const nextSettings = createDefaultYearSettings(nextYear, baseProfile);
+      nextSettings.carryover = cappedCarryover;
+      appData.years[nextYear] = {
+        settings: nextSettings,
+        entries: []
+      };
+    } else {
+      appData.years[nextYear].settings.carryover = cappedCarryover;
+    }
+
+    appData.activeYear = nextYear;
+    saveState();
+    populateSettingsFields();
+    setDefaultDatesForActiveYear();
+    render();
+    alert(`Overgeschakeld naar ${nextYear} met ${formatHours(cappedCarryover)} uur overdracht.`);
   }
 
   function toggleSettings() {
@@ -767,6 +1006,7 @@
   }
 
   function addEntry() {
+    const yearData = getActiveYearData();
     const typeId = document.getElementById('entry-type').value;
     const note = document.getElementById('entry-note').value.trim();
     const typeObj = (currentMode === 'minus' ? TYPES_MINUS : TYPES_PLUS).find(t => t.id === typeId);
@@ -795,7 +1035,7 @@
         ? formatDate(startStr)
         : `${formatDate(startStr)} t/m ${formatDate(endStr)}`;
 
-      state.entries.push({
+      yearData.entries.push({
         id: Date.now(),
         mode: currentMode,
         date: startStr,
@@ -815,7 +1055,7 @@
         return;
       }
 
-      state.entries.push({
+      yearData.entries.push({
         id: Date.now(),
         mode: currentMode,
         date: date,
@@ -835,18 +1075,19 @@
 
   function deleteEntry(id) {
     if (confirm('Weet je zeker dat je deze regel wilt verwijderen?')) {
-      state.entries = state.entries.filter(e => e.id !== id);
+      const yearData = getActiveYearData();
+      yearData.entries = yearData.entries.filter(e => e.id !== id);
       saveState();
       render();
     }
   }
 
   function saveState() {
-    localStorage.setItem('verlof_tracker_v1', JSON.stringify(state));
+    localStorage.setItem('verlof_tracker_v2', JSON.stringify(appData));
   }
 
   function formatHours(num) {
-    return num.toLocaleString('nl-NL', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return Number(num || 0).toLocaleString('nl-NL', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
 
   function formatDate(dateStr) {
@@ -856,50 +1097,24 @@
   }
 
   function render() {
-    const activeYear = parseInt(state.settings.year, 10) || new Date().getFullYear();
-    document.getElementById('header-year').textContent = activeYear;
-    renderCalendarAndHandbookRules(activeYear, state.settings.birthDate);
+    renderYearSelector();
+    const yearData = getActiveYearData();
+    const activeYear = Number(yearData.settings.year);
 
-    const today = new Date().toISOString().split('T')[0];
+    document.getElementById('settings-year-title').textContent = activeYear;
+    document.getElementById('export-year-title').textContent = activeYear;
+    renderCalendarAndHandbookRules(activeYear, yearData.settings.birthDate);
 
-    const baseHours = calculateBaseHours(state.settings);
-    const startTotal = baseHours + parseDutchNumber(state.settings.carryover);
+    const summary = computeYearSummary(yearData);
 
-    let earned = 0;
-    let takenPast = 0;
-    let plannedFuture = 0;
+    document.getElementById('bal-available').textContent = `${formatHours(summary.available)} uur`;
+    document.getElementById('bal-start').textContent = `${formatHours(summary.startTotal)} u`;
+    document.getElementById('bal-earned').textContent = `+${formatHours(summary.earned)} u`;
+    document.getElementById('bal-taken').textContent = `-${formatHours(summary.takenPast)} u`;
+    document.getElementById('bal-planned').textContent = `-${formatHours(summary.plannedFuture)} u`;
 
-    const plannedItems = [];
-    const historyItems = [];
-
-    const sorted = [...state.entries].sort((a, b) => a.date.localeCompare(b.date));
-
-    sorted.forEach(item => {
-      if (item.mode === 'plus') {
-        earned += item.hours;
-        historyItems.unshift(item);
-      } else {
-        const compareDate = item.endDate || item.date;
-        if (compareDate > today) {
-          if (item.deducts) plannedFuture += item.hours;
-          plannedItems.push(item);
-        } else {
-          if (item.deducts) takenPast += item.hours;
-          historyItems.unshift(item);
-        }
-      }
-    });
-
-    const available = startTotal + earned - takenPast - plannedFuture;
-
-    document.getElementById('bal-available').textContent = `${formatHours(available)} uur`;
-    document.getElementById('bal-start').textContent = `${formatHours(startTotal)} u`;
-    document.getElementById('bal-earned').textContent = `+${formatHours(earned)} u`;
-    document.getElementById('bal-taken').textContent = `-${formatHours(takenPast)} u`;
-    document.getElementById('bal-planned').textContent = `-${formatHours(plannedFuture)} u`;
-
-    renderList('planned-list', plannedItems, 'Geen toekomstige verlofdagen gepland.');
-    renderList('history-list', historyItems, 'Nog geen mutaties ingevoerd.');
+    renderList('planned-list', summary.plannedItems, 'Geen toekomstige verlofdagen gepland.');
+    renderList('history-list', summary.historyItems, 'Nog geen mutaties ingevoerd.');
   }
 
   function renderList(elementId, items, emptyText) {
@@ -928,26 +1143,22 @@
     }).join('');
   }
 
-  async function exportData() {
-    const jsonText = JSON.stringify(state, null, 2);
-    const filename = `verlof-backup-${state.settings.year}.json`;
-
+  async function shareOrDownloadBlob(blob, filename, title) {
     try {
-      const file = new File([jsonText], filename, { type: 'application/json' });
+      const file = new File([blob], filename, { type: blob.type });
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
         await navigator.share({
           files: [file],
-          title: 'Verlof Tracker Back-up',
+          title: title,
           text: filename
         });
-        return;
+        return true;
       }
-    } catch (_) {
-      // Val terug op download of klembord in WebView
+    } catch (err) {
+      if (err && err.name === 'AbortError') return true;
     }
 
     try {
-      const blob = new Blob([jsonText], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const dlAnchor = document.createElement('a');
       dlAnchor.href = url;
@@ -955,10 +1166,181 @@
       document.body.appendChild(dlAnchor);
       dlAnchor.click();
       dlAnchor.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      return true;
     } catch (_) {
-      // Negeer als download geblokkeerd is in WebView
+      return false;
     }
+  }
+
+  async function exportExcelYear() {
+    if (typeof XLSX === 'undefined') {
+      alert('De Excel-exportbibliotheek is niet geladen. Controleer of xlsx.full.min.js aanwezig is.');
+      return;
+    }
+
+    const yearData = getActiveYearData();
+    const s = yearData.settings;
+    const summary = computeYearSummary(yearData);
+    const today = new Date().toISOString().split('T')[0];
+
+    const overviewRows = [
+      ['Verlof Tracker - Jaaroverzicht', s.year],
+      ['Aangemaakt op', formatDate(today)],
+      [],
+      ['INSTELLINGEN & BASIS', ''],
+      ['Kalenderjaar', Number(s.year)],
+      ['Contracturen per week', Number(s.hoursPerWeek)],
+      ['Functiegroep', s.role === 'accountant' ? 'Accountant-medewerker / Salary-partner (30 dagen)' : 'Regulier (25 dagen + extra)'],
+      ['Geboortedatum', s.birthDate ? formatDate(s.birthDate) : '-'],
+      ['Datum in dienst', s.startDate ? formatDate(s.startDate) : '-'],
+      ['Leeftijd op 1 januari', summary.info.ageJan1],
+      ['Dienstjaren op 1 januari', summary.info.serviceJan1],
+      ['Extra dagen (leeftijd/dienstjaren)', summary.info.bonusDays],
+      ['Maanden in dienst', Number(s.months)],
+      ['Gekochte uren', parseDutchNumber(s.boughtHours)],
+      [],
+      ['SALDO OVERZICHT (UREN)', ''],
+      ['Berekend basisverlof (afgerond op kwartieren)', summary.baseHours],
+      ['Meegenomen uit vorig jaar', summary.carryover],
+      ['Totaal startsaldo', summary.startTotal],
+      ['Opbouw (Overuren / Overig)', summary.earned],
+      ['Reeds opgenomen (t/m vandaag)', -summary.takenPast],
+      ['Gepland (toekomst)', -summary.plannedFuture],
+      ['Vrij besteedbaar eindsaldo', summary.available]
+    ];
+
+    const mutationHeader = ['Datum / Periode', 'Richting', 'Type mutatie', 'Uren (+/-)', 'Status', 'Opmerking'];
+    const mutationRows = [mutationHeader];
+
+    summary.sortedEntries.forEach(item => {
+      const compareDate = item.endDate || item.date;
+      const isFuture = item.mode === 'minus' && compareDate > today;
+      const signedHours = item.mode === 'plus' ? item.hours : (item.deducts ? -item.hours : 0);
+      mutationRows.push([
+        item.dateDisplay || formatDate(item.date),
+        item.mode === 'plus' ? 'Opbouw (+)' : 'Opname (-)',
+        item.typeLabel,
+        signedHours,
+        isFuture ? 'Gepland' : 'Verwerkt',
+        item.note || ''
+      ]);
+    });
+
+    const wb = XLSX.utils.book_new();
+    const wsOverview = XLSX.utils.aoa_to_sheet(overviewRows);
+    wsOverview['!cols'] = [{ wch: 44 }, { wch: 24 }];
+
+    const wsMutations = XLSX.utils.aoa_to_sheet(mutationRows);
+    wsMutations['!cols'] = [{ wch: 30 }, { wch: 14 }, { wch: 20 }, { wch: 14 }, { wch: 12 }, { wch: 32 }];
+
+    XLSX.utils.book_append_sheet(wb, wsOverview, `Jaaroverzicht ${s.year}`);
+    XLSX.utils.book_append_sheet(wb, wsMutations, `Mutaties ${s.year}`);
+
+    const wbOut = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+    const blob = new Blob([wbOut], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    await shareOrDownloadBlob(blob, `verlof-overzicht-${s.year}.xlsx`, `Verlof Overzicht ${s.year} (Excel)`);
+  }
+
+  async function exportPdfYear() {
+    if (!window.jspdf || !window.jspdf.jsPDF) {
+      alert('De PDF-exportbibliotheek is niet geladen. Controleer of jspdf.umd.min.js aanwezig is.');
+      return;
+    }
+
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+
+    const yearData = getActiveYearData();
+    const s = yearData.settings;
+    const summary = computeYearSummary(yearData);
+    const today = new Date().toISOString().split('T')[0];
+
+    // Header balk
+    doc.setFillColor(30, 58, 138);
+    doc.rect(0, 0, 210, 26, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFontSize(16);
+    doc.setFont('helvetica', 'bold');
+    doc.text(`Verlof Tracker - Jaaroverzicht ${s.year}`, 14, 12);
+    doc.setFontSize(9.5);
+    doc.setFont('helvetica', 'normal');
+    doc.text(`Gegenereerd op ${formatDate(today)} • Contract: ${s.hoursPerWeek} uur/week (${s.months} maanden)`, 14, 19);
+
+    // Samenvattingstabel
+    doc.setTextColor(15, 23, 42);
+    doc.setFontSize(11);
+    doc.setFont('helvetica', 'bold');
+    doc.text('1. Jaarbasis & Saldo-opbouw', 14, 35);
+
+    doc.autoTable({
+      startY: 38,
+      theme: 'grid',
+      headStyles: { fillColor: [37, 99, 235], textColor: 255, fontStyle: 'bold' },
+      styles: { fontSize: 9.5, cellPadding: 3 },
+      columnStyles: { 0: { cellWidth: 130 }, 1: { cellWidth: 52, halign: 'right', fontStyle: 'bold' } },
+      head: [['Onderdeel', 'Waarde']],
+      body: [
+        ['Functiegroep', s.role === 'accountant' ? 'Accountant / Salary-partner (30 dgn)' : `Regulier (+${summary.info.bonusDays} extra dgn)`],
+        ['Leeftijd / Dienstjaren per 1-1-' + s.year, `${summary.info.ageJan1} jaar / ${summary.info.serviceJan1} jaar`],
+        ['Gekochte uren', `${formatHours(parseDutchNumber(s.boughtHours))} uur`],
+        ['Berekend basisverlof (afgerond op kwartieren)', `${formatHours(summary.baseHours)} uur`],
+        ['Meegenomen uit vorig jaar', `${formatHours(summary.carryover)} uur`],
+        ['Totaal startsaldo', `${formatHours(summary.startTotal)} uur`],
+        ['Opbouw (Overuren / Overig)', `+${formatHours(summary.earned)} uur`],
+        ['Reeds opgenomen (t/m vandaag)', `-${formatHours(summary.takenPast)} uur`],
+        ['Gepland (toekomst)', `-${formatHours(summary.plannedFuture)} uur`],
+        ['Vrij besteedbaar eindsaldo', `${formatHours(summary.available)} uur`]
+      ]
+    });
+
+    const nextY = doc.lastAutoTable.finalY + 10;
+    doc.setFontSize(11);
+    doc.setFont('helvetica', 'bold');
+    doc.text(`2. Mutatieoverzicht ${s.year} (${summary.sortedEntries.length} regels)`, 14, nextY);
+
+    const tableBody = summary.sortedEntries.length > 0
+      ? summary.sortedEntries.map(item => {
+          const compareDate = item.endDate || item.date;
+          const isFuture = item.mode === 'minus' && compareDate > today;
+          const prefix = item.mode === 'plus' ? '+' : (item.deducts ? '-' : '');
+          return [
+            item.dateDisplay || formatDate(item.date),
+            item.typeLabel,
+            `${prefix}${formatHours(item.hours)} u`,
+            isFuture ? 'Gepland' : 'Verwerkt',
+            item.note || '-'
+          ];
+        })
+      : [['-', 'Geen mutaties ingevoerd in dit jaar', '-', '-', '-']];
+
+    doc.autoTable({
+      startY: nextY + 3,
+      theme: 'striped',
+      headStyles: { fillColor: [30, 41, 59], textColor: 255, fontStyle: 'bold' },
+      styles: { fontSize: 8.8, cellPadding: 2.8 },
+      columnStyles: {
+        0: { cellWidth: 48 },
+        1: { cellWidth: 34 },
+        2: { cellWidth: 24, halign: 'right' },
+        3: { cellWidth: 22 },
+        4: { cellWidth: 54 }
+      },
+      head: [['Datum / Periode', 'Type', 'Uren', 'Status', 'Opmerking']],
+      body: tableBody
+    });
+
+    const pdfBlob = doc.output('blob');
+    await shareOrDownloadBlob(pdfBlob, `verlof-overzicht-${s.year}.pdf`, `Verlof Overzicht ${s.year} (PDF)`);
+  }
+
+  async function exportData() {
+    const jsonText = JSON.stringify(appData, null, 2);
+    const filename = `verlof-backup-alle-jaren-${appData.activeYear}.json`;
+    const blob = new Blob([jsonText], { type: 'application/json' });
+
+    const ok = await shareOrDownloadBlob(blob, filename, 'Verlof Tracker Back-up');
+    if (ok) return;
 
     if (navigator.clipboard && navigator.clipboard.writeText) {
       try {
@@ -967,7 +1349,6 @@
         return;
       } catch (_) {}
     }
-
     alert('Back-up voorbereid.');
   }
 
@@ -985,37 +1366,32 @@
     reader.onload = function(e) {
       try {
         const parsed = JSON.parse(e.target.result);
-        if (!parsed || typeof parsed !== 'object' || !parsed.settings || !Array.isArray(parsed.entries)) {
+        if (!parsed || typeof parsed !== 'object') {
+          alert('Ongeldig back-upbestand.');
+          return;
+        }
+
+        // Ondersteun zowel nieuwe meerjaren-backups (v2) als oudere enkelvoudige backups (v1)
+        if (parsed.years && typeof parsed.years === 'object') {
+          const yearList = Object.keys(parsed.years).join(', ');
+          if (!confirm(`Weet je zeker dat je deze meerjaren back-up wilt terugzetten (jaren: ${yearList})? Huidige gegevens worden overschreven.`)) {
+            return;
+          }
+          appData = parsed;
+        } else if (parsed.settings && Array.isArray(parsed.entries)) {
+          if (!confirm(`Weet je zeker dat je deze back-up wilt terugzetten (${parsed.entries.length} mutaties voor jaar ${parsed.settings.year || ''})? Huidige gegevens worden overschreven.`)) {
+            return;
+          }
+          appData = migrateSingleYearObj(parsed);
+        } else {
           alert('Ongeldig back-upbestand. Kies een geldig Verlof Tracker JSON-bestand.');
           return;
         }
 
-        if (!confirm(`Weet je zeker dat je deze back-up wilt terugzetten (${parsed.entries.length} mutaties voor jaar ${parsed.settings.year || ''})? Huidige gegevens worden overschreven.`)) {
-          return;
-        }
-
-        const legacyBoughtHours = typeof parsed.settings.boughtDays !== 'undefined'
-          ? parseDutchNumber(parsed.settings.boughtDays) * 8
-          : 0;
-
-        state = {
-          settings: {
-            year: parseInt(parsed.settings.year, 10) || new Date().getFullYear(),
-            hoursPerWeek: parseFloat(parsed.settings.hoursPerWeek) || 40,
-            role: parsed.settings.role === 'accountant' ? 'accountant' : 'regular',
-            birthDate: parsed.settings.birthDate || '',
-            startDate: parsed.settings.startDate || '',
-            months: parseInt(parsed.settings.months, 10) || 12,
-            boughtHours: typeof parsed.settings.boughtHours !== 'undefined'
-              ? parseDutchNumber(parsed.settings.boughtHours)
-              : legacyBoughtHours,
-            carryover: parseDutchNumber(parsed.settings.carryover)
-          },
-          entries: parsed.entries
-        };
-
+        getActiveYearData();
         saveState();
         populateSettingsFields();
+        setDefaultDatesForActiveYear();
         render();
         alert('Back-up succesvol teruggezet!');
       } catch (err) {
