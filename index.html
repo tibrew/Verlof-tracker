@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0f172a">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <title>Verlof Tracker (v0.8)</title>
+  <title>Verlof Tracker (v0.9)</title>
   <style>
     :root {
       --bg: #f1f5f9;
@@ -36,9 +36,36 @@
     body { margin: 0; padding: 16px; background: var(--bg); color: var(--text); padding-bottom: 40px; }
     .container { max-width: 500px; margin: 0 auto; }
 
-    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
-    header h1 { font-size: 1.35rem; margin: 0; font-weight: 700; }
-    .icon-btn { background: var(--card); border: 1px solid var(--border); color: var(--text); padding: 8px 12px; border-radius: 10px; font-size: 0.9rem; cursor: pointer; font-weight: 600; }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; gap: 8px; }
+    header h1 { font-size: 1.25rem; margin: 0; font-weight: 700; }
+    .icon-btn { background: var(--card); border: 1px solid var(--border); color: var(--text); padding: 8px 12px; border-radius: 10px; font-size: 0.88rem; cursor: pointer; font-weight: 600; white-space: nowrap; }
+
+    /* Hoofdnavigatie Tabs */
+    .main-nav {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      padding: 4px;
+      border-radius: 12px;
+      margin-bottom: 16px;
+    }
+    .main-tab {
+      padding: 9px 10px;
+      text-align: center;
+      border-radius: 9px;
+      font-weight: 700;
+      font-size: 0.88rem;
+      cursor: pointer;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+    }
+    .main-tab.active {
+      background: var(--primary);
+      color: #ffffff;
+    }
 
     /* Saldo Kaart */
     .balance-card {
@@ -110,7 +137,7 @@
     }
     .section-subtitle:first-child { margin-top: 0; }
 
-    /* Instellingen Modal */
+    /* Instellingen & Verborgen elementen */
     .hidden { display: none; }
     .calc-preview { background: var(--bg); padding: 10px; border-radius: 8px; font-size: 0.85rem; margin-bottom: 12px; border-left: 3px solid var(--primary); line-height: 1.45; }
     .period-box { background: var(--bg); padding: 10px 12px; border-radius: 10px; margin-bottom: 12px; border: 1px solid var(--border); font-size: 0.86rem; }
@@ -120,7 +147,7 @@
 
 <div class="container">
   <header>
-    <h1>Verlof Tracker (v0.8) <span id="header-year">2026</span></h1>
+    <h1>Verlof Tracker (v0.9) <span id="header-year">2026</span></h1>
     <button class="icon-btn" onclick="toggleSettings()">⚙️ Jaarstart / Regeling</button>
   </header>
 
@@ -182,87 +209,100 @@
 
     <button class="btn" onclick="saveSettings()">Instellingen Opslaan</button>
     <button class="btn btn-secondary" onclick="exportData()">💾 Exporteer Back-up (JSON)</button>
+    <button class="btn btn-secondary" onclick="triggerRestore()">📂 Herstel Back-up (JSON)</button>
+    <input type="file" id="restore-file-input" accept=".json,application/json" class="hidden" onchange="handleRestoreFile(event)">
   </div>
 
-  <!-- LIVE VERLOFOVERZICHT -->
-  <div class="balance-card">
-    <div class="balance-label">Vrij besteedbaar saldo (na gepland)</div>
-    <div class="balance-main" id="bal-available">0,00 uur</div>
-    <div class="balance-sub">
-      <div><span>Basis + Overdracht</span><strong id="bal-start">0,00 u</strong></div>
-      <div><span>Opbouw (TvT / Extra)</span><strong id="bal-earned">+0,00 u</strong></div>
-      <div><span>Reeds opgenomen</span><strong id="bal-taken">-0,00 u</strong></div>
-      <div><span>Gepland (toekomst)</span><strong id="bal-planned">-0,00 u</strong></div>
-    </div>
+  <!-- HOOFDNAVIGATIE TABS -->
+  <div class="main-nav">
+    <button class="main-tab active" id="nav-tracker" onclick="switchMainTab('tracker')">📊 Overzicht & Mutaties</button>
+    <button class="main-tab" id="nav-rules" onclick="switchMainTab('rules')">📌 Feestdagen & Reglement</button>
   </div>
 
-  <!-- INVOER MUTATIE -->
-  <div class="card">
-    <div class="tabs">
-      <button class="tab active-minus" id="tab-minus" onclick="setMode('minus')">− Verlof Opnemen</button>
-      <button class="tab" id="tab-plus" onclick="setMode('plus')">+ Uren Opbouwen</button>
-    </div>
-
-    <div class="form-group">
-      <label>Type mutatie</label>
-      <select id="entry-type" onchange="handleTypeChange()"></select>
-    </div>
-
-    <!-- Standaard invoer (Datum + Uren) -->
-    <div id="single-entry-fields">
-      <div class="row">
-        <div class="form-group">
-          <label>Datum</label>
-          <input type="date" id="entry-date">
-        </div>
-        <div class="form-group">
-          <label>Aantal uren</label>
-          <input type="text" inputmode="decimal" id="entry-hours" placeholder="bijv. 8 of 4,5" oninput="normalizeDecimalComma(this)">
-        </div>
+  <!-- TAB 1: OVERZICHT & MUTATIES -->
+  <div id="view-tracker">
+    <!-- LIVE VERLOFOVERZICHT -->
+    <div class="balance-card">
+      <div class="balance-label">Vrij besteedbaar saldo (na gepland)</div>
+      <div class="balance-main" id="bal-available">0,00 uur</div>
+      <div class="balance-sub">
+        <div><span>Basis + Overdracht</span><strong id="bal-start">0,00 u</strong></div>
+        <div><span>Opbouw (TvT / Extra)</span><strong id="bal-earned">+0,00 u</strong></div>
+        <div><span>Reeds opgenomen</span><strong id="bal-taken">-0,00 u</strong></div>
+        <div><span>Gepland (toekomst)</span><strong id="bal-planned">-0,00 u</strong></div>
       </div>
     </div>
 
-    <!-- Periode-invoer (Begindatum + Einddatum) -->
-    <div id="period-entry-fields" class="hidden">
-      <div class="row">
-        <div class="form-group">
-          <label>Begindatum</label>
-          <input type="date" id="period-start" onchange="updatePeriodPreview()">
-        </div>
-        <div class="form-group">
-          <label>Einddatum</label>
-          <input type="date" id="period-end" onchange="updatePeriodPreview()">
+    <!-- INVOER MUTATIE -->
+    <div class="card">
+      <div class="tabs">
+        <button class="tab active-minus" id="tab-minus" onclick="setMode('minus')">− Verlof Opnemen</button>
+        <button class="tab" id="tab-plus" onclick="setMode('plus')">+ Uren Opbouwen</button>
+      </div>
+
+      <div class="form-group">
+        <label>Type mutatie</label>
+        <select id="entry-type" onchange="handleTypeChange()"></select>
+      </div>
+
+      <!-- Standaard invoer (Datum + Uren) -->
+      <div id="single-entry-fields">
+        <div class="row">
+          <div class="form-group">
+            <label>Datum</label>
+            <input type="date" id="entry-date">
+          </div>
+          <div class="form-group">
+            <label>Aantal uren</label>
+            <input type="text" inputmode="decimal" id="entry-hours" placeholder="bijv. 8 of 4,5" oninput="normalizeDecimalComma(this)">
+          </div>
         </div>
       </div>
-      <div class="period-box" id="period-calc-preview">
-        Werkdagen (ma–vr): <strong>0 dagen</strong> → <strong>0,00 uur</strong>
+
+      <!-- Periode-invoer (Begindatum + Einddatum) -->
+      <div id="period-entry-fields" class="hidden">
+        <div class="row">
+          <div class="form-group">
+            <label>Begindatum</label>
+            <input type="date" id="period-start" onchange="updatePeriodPreview()">
+          </div>
+          <div class="form-group">
+            <label>Einddatum</label>
+            <input type="date" id="period-end" onchange="updatePeriodPreview()">
+          </div>
+        </div>
+        <div class="period-box" id="period-calc-preview">
+          Werkdagen (ma–vr): <strong>0 dagen</strong> → <strong>0,00 uur</strong>
+        </div>
       </div>
+
+      <div class="form-group">
+        <label>Opmerking (optioneel)</label>
+        <input type="text" id="entry-note" placeholder="bijv. Zomervakantie of Klant X">
+      </div>
+
+      <button class="btn" id="submit-btn" onclick="addEntry()">Opname Toevoegen</button>
     </div>
 
-    <div class="form-group">
-      <label>Opmerking (optioneel)</label>
-      <input type="text" id="entry-note" placeholder="bijv. Zomervakantie of Klant X">
+    <!-- GEPLANDE OPNAMES (TOEKOMST) -->
+    <div class="card">
+      <h2>📅 Geplande opnames (toekomst)</h2>
+      <div id="planned-list"></div>
     </div>
 
-    <button class="btn" id="submit-btn" onclick="addEntry()">Opname Toevoegen</button>
+    <!-- HISTORIE -->
+    <div class="card">
+      <h2>🕒 Historie (t/m vandaag)</h2>
+      <div id="history-list"></div>
+    </div>
   </div>
 
-  <!-- GEPLANDE OPNAMES (TOEKOMST) -->
-  <div class="card">
-    <h2>📅 Geplande opnames (toekomst)</h2>
-    <div id="planned-list"></div>
-  </div>
-
-  <!-- HISTORIE -->
-  <div class="card">
-    <h2>🕒 Historie (t/m vandaag)</h2>
-    <div id="history-list"></div>
-  </div>
-
-  <!-- VASTE REGLEMENT-UREN, FEESTDAGEN & BIJZONDER VERLOF OVERZICHT (ONDERAAN) -->
-  <div class="card">
-    <h2>📌 Reglement-uren, Feestdagen & Bijzonder Verlof</h2>
-    <div id="calendar-rules-list"></div>
+  <!-- TAB 2: REGLEMENT-UREN, FEESTDAGEN & BIJZONDER VERLOF -->
+  <div id="view-rules" class="hidden">
+    <div class="card">
+      <h2>📌 Reglement-uren, Feestdagen & Bijzonder Verlof</h2>
+      <div id="calendar-rules-list"></div>
+    </div>
   </div>
 </div>
 
@@ -308,6 +348,14 @@
     },
     entries: []
   };
+
+  function switchMainTab(tab) {
+    const isTracker = tab === 'tracker';
+    document.getElementById('view-tracker').classList.toggle('hidden', !isTracker);
+    document.getElementById('view-rules').classList.toggle('hidden', isTracker);
+    document.getElementById('nav-tracker').classList.toggle('active', isTracker);
+    document.getElementById('nav-rules').classList.toggle('active', !isTracker);
+  }
 
   function parseIsoDateLocal(dateStr) {
     if (!dateStr) return null;
@@ -572,6 +620,18 @@
     `;
   }
 
+  function populateSettingsFields() {
+    document.getElementById('set-year').value = state.settings.year;
+    document.getElementById('set-hours').value = state.settings.hoursPerWeek;
+    document.getElementById('set-role').value = state.settings.role;
+    document.getElementById('set-birthdate').value = state.settings.birthDate || '';
+    document.getElementById('set-startdate').value = state.settings.startDate || '';
+    document.getElementById('set-months').value = state.settings.months;
+    document.getElementById('set-bought').value = formatEditableComma(state.settings.boughtHours);
+    document.getElementById('set-carryover').value = formatEditableComma(state.settings.carryover);
+    previewCalc();
+  }
+
   function init() {
     const saved = localStorage.getItem('verlof_tracker_v1');
     if (saved) {
@@ -593,21 +653,13 @@
       document.getElementById('settings-panel').classList.remove('hidden');
     }
 
-    document.getElementById('set-year').value = state.settings.year;
-    document.getElementById('set-hours').value = state.settings.hoursPerWeek;
-    document.getElementById('set-role').value = state.settings.role;
-    document.getElementById('set-birthdate').value = state.settings.birthDate || '';
-    document.getElementById('set-startdate').value = state.settings.startDate || '';
-    document.getElementById('set-months').value = state.settings.months;
-    document.getElementById('set-bought').value = formatEditableComma(state.settings.boughtHours);
-    document.getElementById('set-carryover').value = formatEditableComma(state.settings.carryover);
+    populateSettingsFields();
 
     const todayStr = new Date().toISOString().split('T')[0];
     document.getElementById('entry-date').value = todayStr;
     document.getElementById('period-start').value = todayStr;
     document.getElementById('period-end').value = todayStr;
 
-    previewCalc();
     setMode('minus');
     render();
   }
@@ -896,7 +948,7 @@
 
     try {
       const blob = new Blob([jsonText], { type: 'application/json' });
-      const url = URL.createObjectURL(url);
+      const url = URL.createObjectURL(blob);
       const dlAnchor = document.createElement('a');
       dlAnchor.href = url;
       dlAnchor.download = filename;
@@ -917,6 +969,60 @@
     }
 
     alert('Back-up voorbereid.');
+  }
+
+  function triggerRestore() {
+    const input = document.getElementById('restore-file-input');
+    input.value = '';
+    input.click();
+  }
+
+  function handleRestoreFile(event) {
+    const file = event.target.files && event.target.files[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = function(e) {
+      try {
+        const parsed = JSON.parse(e.target.result);
+        if (!parsed || typeof parsed !== 'object' || !parsed.settings || !Array.isArray(parsed.entries)) {
+          alert('Ongeldig back-upbestand. Kies een geldig Verlof Tracker JSON-bestand.');
+          return;
+        }
+
+        if (!confirm(`Weet je zeker dat je deze back-up wilt terugzetten (${parsed.entries.length} mutaties voor jaar ${parsed.settings.year || ''})? Huidige gegevens worden overschreven.`)) {
+          return;
+        }
+
+        const legacyBoughtHours = typeof parsed.settings.boughtDays !== 'undefined'
+          ? parseDutchNumber(parsed.settings.boughtDays) * 8
+          : 0;
+
+        state = {
+          settings: {
+            year: parseInt(parsed.settings.year, 10) || new Date().getFullYear(),
+            hoursPerWeek: parseFloat(parsed.settings.hoursPerWeek) || 40,
+            role: parsed.settings.role === 'accountant' ? 'accountant' : 'regular',
+            birthDate: parsed.settings.birthDate || '',
+            startDate: parsed.settings.startDate || '',
+            months: parseInt(parsed.settings.months, 10) || 12,
+            boughtHours: typeof parsed.settings.boughtHours !== 'undefined'
+              ? parseDutchNumber(parsed.settings.boughtHours)
+              : legacyBoughtHours,
+            carryover: parseDutchNumber(parsed.settings.carryover)
+          },
+          entries: parsed.entries
+        };
+
+        saveState();
+        populateSettingsFields();
+        render();
+        alert('Back-up succesvol teruggezet!');
+      } catch (err) {
+        alert('Het bestand kon niet worden gelezen. Controleer of het een geldig JSON-bestand is.');
+      }
+    };
+    reader.readAsText(file);
   }
 
   init();
